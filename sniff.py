@@ -20,7 +20,6 @@ BAUDS = [300, 600, 1200, 2400, 4800, 9600, 14400, 19200, 28800, 38400, 57600, 76
          230400, 250000, 460800, 500000, 921600, 1000000, 2000000]
 LEVELS = {"0": 0, "1": 1, "false": 0, "true": 1, "low": 0, "high": 1}
 UNITS = {"": 1, "k": 1e3, "m": 1e6, "g": 1e9}
-ACTIVE = 8  # a line needs this many edges before we try to read a protocol from it
 
 
 class Line:
@@ -175,12 +174,17 @@ def decode_i2c(scl, sda):
     return [x for x in transfers if x], score
 
 
+def msb_bytes(bits):
+    """Pack bits into bytes, most significant bit first (I2C and SPI order); a partial byte is dropped."""
+    return [sum(b << (7 - k) for k, b in enumerate(bits[i:i + 8])) for i in range(0, len(bits) - 7, 8)]
+
+
 def _i2c_transfer(start, bits):
     """Turn bits after a START into address, direction, data bytes and ACK/NACK flags."""
     groups = [bits[i:i + 9] for i in range(0, len(bits) - 8, 9)]
     if not groups:
         return None
-    vals = [sum(b << (7 - k) for k, b in enumerate(g[:8])) for g in groups]
+    vals = msb_bytes([b for g in groups for b in g[:8]])  # the 9th bit of each group is ACK/NACK
     read, errors = vals[0] & 1, []
     for i, g in enumerate(groups):
         # A read's last byte is NACKed by the master on purpose; that is not an error.
@@ -224,19 +228,10 @@ def decode_spi(clock, data, cs, half, sample_rising):
     frames = []
     for lo, hi in windows:
         edges = [t for t, v in zip(clock.t, clock.v) if lo <= t <= hi and v == sample_rising]
-        frame = {"time": lo, "bits": len(edges), "data": {}}
-        for d in data:
-            bits = [d.at(t) for t in edges]
-            frame["data"][d.name] = [sum(b << (7 - k) for k, b in enumerate(bits[i:i + 8]))
-                                     for i in range(0, len(bits) - 7, 8)]
-        frame["errors"] = [] if len(edges) % 8 == 0 else [f"{len(edges)} bits is not whole bytes"]
-        frames.append(frame)
+        frames.append({"time": lo, "bits": len(edges),
+                       "data": {d.name: msb_bytes([d.at(t) for t in edges]) for d in data},
+                       "errors": [] if len(edges) % 8 == 0 else [f"{len(edges)} bits is not whole bytes"]})
     return frames
-
-
-def snap_baud(rate):
-    best = min(BAUDS, key=lambda b: abs(b - rate))
-    return best if abs(best - rate) <= 0.03 * best else None
 
 
 def try_spi(clock, active, lines, used):
@@ -276,11 +271,12 @@ def try_spi(clock, active, lines, used):
 def try_uart(line):
     """One UART attempt on a single line: decode with its own bit period and score it."""
     frames = decode_uart(line, line.unit) if line.init else []
-    good = sum(f["ok"] for f in frames)
+    good, rate = sum(f["ok"] for f in frames), 1 / line.unit
     score = good / len(frames) * line.fit if frames else 0.0
+    std = min(BAUDS, key=lambda b: abs(b - rate))  # snap to a standard baud rate only if within 3%
     return {"protocol": "UART", "lines": {"rx_tx": line.name}, "confidence": round(score, 2),
             "reason": f"idles high, {line.fit:.0%} of edge gaps are whole bits, {good}/{len(frames)} have a stop bit",
-            "rate_hz": round(1 / line.unit), "baud": snap_baud(1 / line.unit), "frames": frames}
+            "rate_hz": round(rate), "baud": std if abs(std - rate) <= 0.03 * std else None, "frames": frames}
 
 
 def classify(lines):
@@ -288,7 +284,7 @@ def classify(lines):
 
     Each attempt decodes and scores how well the wires fit the protocol; attempts above
     a threshold win and claim their lines, the rest are kept as rejected candidates."""
-    active = [x for x in lines if len(x.t) >= ACTIVE and x.unit]
+    active = [x for x in lines if len(x.t) >= 8 and x.unit]  # too few edges to judge a protocol otherwise
     buses, considered, used = [], [], set()
 
     def keep(entry, names, accepted):
