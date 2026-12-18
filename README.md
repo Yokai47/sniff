@@ -13,7 +13,7 @@ Why: beginners (the author included) waste time guessing settings in a protocol 
 
 ## Run it (Windows Command Prompt)
 
-Needs Python 3 from python.org (the `py` launcher); nothing to install. Tested with Python 3.13 on Linux; written for 3.8 or newer. Run the commands from the project folder (the one holding `sniff.py`).
+Needs Python 3 from python.org (the `py` launcher); nothing to install. Tested with Python 3.8, 3.11, 3.12 and 3.13 on Linux (not yet on Windows). Run the commands from the project folder (the one holding `sniff.py`).
 
 ```
 py sniff.py samples\uart_115200.csv
