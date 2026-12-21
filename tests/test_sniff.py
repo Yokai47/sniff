@@ -202,6 +202,24 @@ class PinoutTests(Base):
             self.assertNotIn("CLOCK", [b["protocol"] for b in run(name)["buses"]], name)
 
 
+class RealCaptureTests(unittest.TestCase):
+    """A real DSLogic U3Pro32 recording of a Raspberry Pi 5 (10 MHz, 1 s), made on 21 Dec 2026.
+
+    The Pi looped: an I2C write to 0x48 (nothing there, so a real NACK) and an SPI transfer of
+    9F 00 A5 5A at 1 MHz, mode 0. Channels were clipped on in no planned order."""
+
+    def test_real_pi_capture(self):
+        res = sniff.analyse(dict(sniff.load_csv(os.path.join(ROOT, "samples", "real", "real_pi_i2c_spi.csv")), file="real"))
+        by = {b["protocol"]: b for b in res["buses"]}
+        self.assertEqual(sorted(by), ["I2C", "SPI"])
+        self.assertEqual(by["I2C"]["lines"], {"scl": "0", "sda": "3"})
+        self.assertEqual([(t["address"], t["errors"][0]["error"]) for t in by["I2C"]["transfers"]],
+                         [("0x48", "NACK on address")] * 13)
+        self.assertEqual(by["SPI"]["lines"], {"sck": "6", "data": ["7"], "cs": "5"})
+        self.assertEqual(by["SPI"]["mode"], 0)
+        self.assertEqual({bytes(f["data"]["7"]) for f in by["SPI"]["frames"]}, {bytes([0x9F, 0x00, 0xA5, 0x5A])})
+
+
 class LoaderTests(unittest.TestCase):
     def load(self, text, encoding="utf-8"):
         with tempfile.TemporaryDirectory() as d:

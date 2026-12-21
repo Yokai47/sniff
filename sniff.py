@@ -267,15 +267,17 @@ def periodic(line, end):
     Bus clocks stop between messages; a free-running one is still ticking when the capture
     ends (its last rising edge is no more than about one period before the end). Steady means every gap
     between rising edges is within about a third of the others (coarse sampling makes gaps
-    wobble by one sample). Duty cycle is high time / period."""
+    wobble by one sample). Duty cycle is high time / period. A clock is a square wave (45-55%
+    high). A line that is high over 95% of the time with short dips is left alone: that is how a
+    chip select looks when the same SPI message repeats, and SPI needs it (found on a real capture)."""
     rises = line.rising()
     gaps = [b - a for a, b in zip(rises, rises[1:])]
     if len(gaps) < 3 or max(gaps) > 1.35 * min(gaps) or end - rises[-1] > 1.35 * max(gaps):
         return None
     period, falls = sum(gaps) / len(gaps), [t for t, v in zip(line.t, line.v) if not v and t > rises[0]]
     high = statistics.mean(f - r for r, f in zip(rises, falls))
-    kind = "CLOCK" if 0.45 <= high / period <= 0.55 else "PWM"  # a clock is a square wave: half high, half low
-    return {"protocol": kind, "lines": {"line": line.name}, "rate_hz": 1 / period, "duty": high / period,
+    kind = "CLOCK" if 0.45 <= high / period <= 0.55 else "PWM" if 0.05 <= high / period <= 0.95 else None
+    return kind and {"protocol": kind, "lines": {"line": line.name}, "rate_hz": 1 / period, "duty": high / period,
             "high_s": high, "confidence": round(1 - (max(gaps) - min(gaps)) / period, 2),
             "reason": f"{len(rises)} rising edges, all evenly spaced, for the whole capture"}
 
