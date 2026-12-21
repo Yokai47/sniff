@@ -247,10 +247,10 @@ def try_spi(clock, active, lines, used):
     sample_rising, cpol = not data[0][2], clock.init  # data changes on one edge, is sampled on the other
     cpha = int(sample_rising == cpol)  # CPHA=0 means the first edge after idle is the sampling edge
 
-    def low_share(x):  # a real chip-select is low at every clock edge and has few edges itself
+    def low_share(x):  # a real chip-select idles high, is low at every clock edge and has few edges itself
         return sum(1 for t in clock.t if not x.at(t)) / len(clock.t)
     cs = max((x for x in lines if x.name not in used and x is not clock and x not in wires
-              and 2 <= len(x.t) < len(clock.t) / 4), key=low_share, default=None)
+              and x.init and 2 <= len(x.t) < len(clock.t) / 4), key=low_share, default=None)
     cs = cs if cs and low_share(cs) >= 0.95 else None
     entry["lines"].update(data=[w.name for w in wires], cs=cs.name if cs else None)
     entry.update(rate_hz=round(1 / period), mode=2 * cpol + cpha, cpol=cpol, cpha=cpha,
@@ -314,7 +314,7 @@ def classify(lines, end):
         if accepted:
             entry.update(rate_hz=round(1 / estimate_period(scl.rising())[0]), transfers=transfers)
         keep(entry, {scl.name, sda.name}, accepted)
-    for line, entry in [(x, periodic(x, end)) for x in active if x.name not in used]:
+    for line, entry in [(x, periodic(x, end)) for x in lines if x.name not in used]:
         if entry:  # claimed before SPI, which would otherwise mistake a free clock for SCK
             keep(entry, {line.name}, True)
     for clock in sorted(active, key=lambda x: -len(x.t)):  # a clock has the most edges

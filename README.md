@@ -1,15 +1,18 @@
-# sniff: "what's on these wires?" for logic-analyser captures
+# sniff: label an unlabelled header from one logic-analyser capture
 
-**Code Olympics Winter Championship 2026, lane: Sprint** (295 of 300 counted lines, Python standard library only).
+**Code Olympics Winter Championship 2026, lane: Sprint** (300 of 300 counted lines, Python standard library only).
 
-You clip a logic analyser onto some pins, record, export a CSV, and then you have to know what you are looking at before any decoder is any use: which line is the clock, what baud rate, which SPI mode. `sniff` works that out by itself. Give it a DSView/DSLogic CSV export (or any `time,ch0,ch1,...` CSV) and, with **no configuration**, it:
+You clip a logic analyser onto the pins of a board you did not design, record, export a CSV, and then you have to know what you are looking at before any decoder is any use: which pins belong together, which one is a clock, what baud rate, which SPI mode. `sniff` works that out by itself, for every pin in the capture at once. Give it a DSView/DSLogic CSV export (or any `time,ch0,ch1,...` CSV) and, with **no configuration**, it:
 
 - measures each line's bit period from its edges, robust to jitter and stray spikes;
 - decides whether the lines form a **UART** (8N1, baud snapped to a standard rate), an **I2C** bus (START/STOP conditions) or an **SPI** bus (clock, data lines, optional chip select, mode 0 to 3), and says **how confident** it is and **why**;
+- sets aside lines that are a **free-running clock** or a **PWM signal** (frequency, duty cycle, high time), so they are not mistaken for part of a bus;
 - decodes the bytes and flags **UART framing errors**, **I2C NACKs** and **glitches** (pulses shorter than a third of the bit period);
 - prints a readable summary, or the same data as JSON with `--json`.
 
 Why: beginners (the author included) waste time guessing settings in a protocol decoder. One command now gives a first answer and shows its reasoning, so the guess can be checked.
+
+What is and is not new: every analyser program decodes these buses once you pick the decoder and its settings by hand, and some can guess a UART baud rate. Pinout finders such as JTAGulator exist, but they are hardware that drives the pins. `sniff` is passive: it works from a recording any logic analyser can make, and labels all pins in one pass.
 
 ## Run it (Windows Command Prompt)
 
@@ -51,7 +54,7 @@ UART on rx_tx=0  confidence 86%
 
 ## Samples
 
-Everything directly in `samples/` is **synthetic**, made by `tests/make_samples.py` with a fixed random seed, and every file says so in its first lines. They cover UART at 9600, 38400, 57600, 115200 and 1,000,000 baud with 3% edge jitter, one framing error, one glitch, the old DSView comma-decimal bug, I2C at 100 kHz (with a NACKed probe) and 400 kHz (repeated START and a read), SPI mode 0 (with and without CS) and mode 3, a file holding UART and I2C together, and broken files. `samples/real/` is for real DSLogic recordings; its README explains how to make them.
+Everything directly in `samples/` is **synthetic**, made by `tests/make_samples.py` with a fixed random seed, and every file says so in its first lines. They cover UART at 9600, 38400, 57600, 115200 and 1,000,000 baud with 3% edge jitter, one framing error, one glitch, the old DSView comma-decimal bug, I2C at 100 kHz (with a NACKed probe) and 400 kHz (repeated START and a read), SPI mode 0 (with and without CS) and mode 3, a file holding UART and I2C together, an 11-pin "mystery header" with every kind of line at once in shuffled order, a coarsely sampled clock, and broken files. `samples/real/` is for real DSLogic recordings; its README explains how to make them.
 
 ## How detection works, in plain words
 
@@ -59,14 +62,15 @@ Everything directly in `samples/` is **synthetic**, made by `tests/make_samples.
 2. **Find each line's time unit.** Every gap between edges should be a whole number of bit times. Ignore tiny gaps (glitches), take the typical shortest gap as a first guess, then work out how many bits each gap holds and divide total time by total bits. Averaging over hundreds of gaps cancels jitter. This is like a greatest common divisor that tolerates noise.
 3. **Remove glitches.** A pulse shorter than a third of the line's unit cannot be real data; it is listed and removed.
 4. **Try I2C on every pair of lines that idle high.** In I2C, the data line only moves while the clock is high for START (falls) and STOP (rises), and those come after whole 9-bit groups (8 bits + ACK). The score is the share of such moves that land in the right place.
-5. **Try SPI with each remaining busy line as the clock.** A data line changes on one clock edge and is read on the other, so its edges line up with one edge type. Lines that line up are data lines. A quiet line that is low at every clock edge is chip select. Clock level at rest gives CPOL; the edge the data never changes on is the sampling edge, which gives CPHA.
-6. **Try UART on whatever is left.** The line must rest high; decoding 8N1 frames at the measured baud should give stop bits that are high. The score is the share of good frames times the share of edge gaps that fitted whole bits.
-7. Attempts above a threshold become buses; the best rejected attempts are printed as "rejected ... (why)", so you can see what else was considered.
+5. **Set aside free-running clocks and PWM.** A bus clock stops between messages. A line whose rising edges are evenly spaced and still going when the capture ends is a plain clock (about half high, half low) or a PWM signal (anything else). These are claimed here, because step 6 would otherwise take a free clock for an SPI clock and any line whose edges happen to line up with it for data.
+6. **Try SPI with each remaining busy line as the clock.** A data line changes on one clock edge and is read on the other, so its edges line up with one edge type. Lines that line up are data lines. A quiet line that rests high and is low at every clock edge is chip select. Clock level at rest gives CPOL; the edge the data never changes on is the sampling edge, which gives CPHA.
+7. **Try UART on whatever is left.** The line must rest high; decoding 8N1 frames at the measured baud should give stop bits that are high. The score is the share of good frames times the share of edge gaps that fitted whole bits.
+8. Attempts above a threshold become buses; the best rejected attempts are printed as "rejected ... (why)", so you can see what else was considered.
 
 ## Key decisions
 
 - **Score by decoding.** Instead of a pile of separate heuristics, each protocol guess is decoded and the result is scored on rules the real protocol must obey. One mechanism gives the answer, the confidence and the explanation.
-- **I2C first, then SPI, then UART.** Real I2C data changes just after the clock falls, which also looks like SPI; I2C's START/STOP structure is the stricter test, so it goes first and claims its lines.
+- **I2C first, then free clocks and PWM, then SPI, then UART.** Real I2C data changes just after the clock falls, which also looks like SPI; I2C's START/STOP structure is the stricter test, so it goes first and claims its lines. Free clocks go before SPI for the reason in step 5. This order came from a test: an 11-pin capture with a clock and two PWM lines made the earlier version invent a second SPI bus.
 - **Least-squares period, not the smallest gap.** The smallest gap is the one most hurt by jitter; fitting all gaps is not.
 - **A read's last NACK is not an error.** In I2C the master NACKs the last byte of a read on purpose, so only address NACKs and write-byte NACKs are flagged.
 - **MOSI and MISO are not named.** From the wires alone they look the same; the tool says so rather than guess.
@@ -78,6 +82,8 @@ Everything directly in `samples/` is **synthetic**, made by `tests/make_samples.
 - I2C 10-bit addresses are shown as 7-bit plus data; clock stretching works only through the period fit, untested.
 - SPI assumes MSB first and at least 4 data edges inside bursts; a frame cut by the start of the capture is missed.
 - A line with one isolated spike and no other activity has no bit period to compare with, so that spike is not flagged.
+- A clock that stops before the capture ends is not seen as free-running. An SPI burst that fills the whole capture with no pause would be seen as a free clock. PWM needs at least 4 pulses in the capture.
+- Digital captures only. Reading a scope's voltage export (and reporting each pin's logic voltage) is the next step, not done.
 - Tested on synthetic captures only so far. Real captures go in `samples/real/`.
 
 ## How AI tools were used
@@ -97,7 +103,7 @@ Built with AI assistance from Claude (Anthropic): Claude wrote the code, the tes
 
 **`load_csv(path)`** reads the file line by line. Lines starting with `;` or `#` are comments, except that DSView's `Sample rate` and `Sample count` are picked out of them. The first non-comment row is a header if its first cell is not a number; otherwise the file has no header and channels are called `ch0`, `ch1`... Duplicate names get a suffix. A row with one extra column whose first two cells join into a number is the old DSView comma-decimal bug, so the time is glued back and a warning is added. Every other problem (wrong column count, time going backwards, a value that is not 0/1, no rows) raises `ValueError` with the line number. Returns the lines, the capture length and the warnings.
 
-**`_is_number(text)`** is True for a finite number; used to spot headers and bad times.
+**`_is_number(text)`** is True for a plain decimal number (checked with a regular expression, so "inf" and "nan" are not numbers); used to spot headers and bad times.
 
 **`estimate_period(times)`** finds the time unit. It sorts the gaps between edges, drops gaps under a third of the 10th-percentile gap (glitches), takes the median of the shortest cluster as a first guess, then keeps gaps that are close (within a quarter unit) to a whole multiple of 1 to 12 units and sets period = total time / total units. It does this twice. It returns the period and the share of gaps that fitted, which later feeds confidence.
 
@@ -115,11 +121,13 @@ Built with AI assistance from Claude (Anthropic): Claude wrote the code, the tes
 
 **`decode_spi(clock, data, cs, half, sample_rising)`** cuts the capture into frames: each chip-select-low window, or, with no chip select, each burst of clock edges separated by more than 8 clock periods. In each frame it reads every data line at each sampling edge and packs the bits into bytes. A frame whose bit count is not a multiple of 8 gets an error.
 
-**`try_spi(clock, active, lines, used)`** is one SPI guess with a given clock. It measures the clock period from its rising edges, scores every other busy line with `spi_alignment` (data lines must have clearly fewer edges than the clock), keeps those scoring 0.7 or more as data, works out CPOL (clock level at rest) and CPHA (is the sampling edge the first edge after rest?), and picks as chip select the quiet line that is low at 95% or more of the clock edges. Returns the result and the names of the lines it claims.
+**`try_spi(clock, active, lines, used)`** is one SPI guess with a given clock. It measures the clock period from its rising edges, scores every other busy line with `spi_alignment` (data lines must have clearly fewer edges than the clock), keeps those scoring 0.7 or more as data, works out CPOL (clock level at rest) and CPHA (is the sampling edge the first edge after rest?), and picks as chip select the quiet line that rests high and is low at 95% or more of the clock edges. Returns the result and the names of the lines it claims.
+
+**`periodic(line, end)`** asks "is this a free-running clock or PWM?". It takes the rising edges and the gaps between them. If there are fewer than 3 gaps, or the longest gap is more than 1.35 times the shortest (not steady), or the last rising edge is more than about one period before the end of the capture (it stopped), the answer is no. Otherwise period = average gap, high time = average time from each rise to the next fall, duty = high time / period. A duty between 45% and 55% is called CLOCK, anything else PWM. Confidence is 1 minus the spread of the gaps relative to the period.
 
 **`try_uart(line)`** is one UART guess on one line: decode with the line's own unit, score = share of frames with a good stop bit times the share of gaps that fitted, and snap the baud to the nearest standard rate if within 3%.
 
-**`classify(lines)`** runs the guesses in order: I2C on every pair of busy lines that rest high (best score first, threshold 0.8), then SPI with each remaining line as clock (busiest first), then UART on what is left (threshold 0.6). The inner `keep()` files each guess either as a bus (claiming its lines and attaching their glitches) or as a rejected candidate.
+**`classify(lines, end)`** runs the guesses in order: I2C on every pair of busy lines that rest high (best score first, threshold 0.8), then `periodic` on every unclaimed line, then SPI with each remaining line as clock (busiest first), then UART on what is left (threshold 0.6). The inner `keep()` files each guess either as a bus (claiming its lines and attaching their glitches) or as a rejected candidate.
 
 **`analyse(capture)`** estimates each line's unit, removes glitches and re-estimates, calls `classify`, and builds the result dictionary (buses, lines that are not part of any bus, the three best rejected guesses). This dictionary is exactly what `--json` prints.
 
@@ -129,4 +137,4 @@ Built with AI assistance from Claude (Anthropic): Claude wrote the code, the tes
 
 **`main(argv)`** handles the command line with `argparse`, turns any file or format error into a one-line message and exit code 2, prints the report or JSON, and returns 0 if a bus was found, else 1.
 
-**Tests (`tests/`, not counted).** `make_samples.py` draws waveforms in time (UART frames with jitter, I2C bit by bit, SPI in each mode), snaps them to the sample grid and writes both CSV styles. `test_sniff.py` checks protocol, rate within 2%, exact bytes, the expected errors and glitches (and no false ones), bad-input exit codes, JSON, loader edge cases, the period estimator, 150 random files that must not crash, and the line count. `count_lines.py` applies the Sprint counting rule.
+**Tests (`tests/`, not counted).** `make_samples.py` draws waveforms in time (UART frames with jitter, I2C bit by bit, SPI in each mode), snaps them to the sample grid and writes both CSV styles. `test_sniff.py` checks protocol, rate within 2%, exact bytes, the expected errors and glitches (and no false ones), the mystery header (every pin's role, clock and PWM rate and duty), bad-input exit codes, JSON, loader edge cases, the period estimator, 150 random files that must not crash, and the line count. `count_lines.py` applies the Sprint counting rule. `tests/rig/` is the hardware test rig: an FPGA design that plays known waveforms on real pins (see its README).
