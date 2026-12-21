@@ -152,7 +152,7 @@ class MixedAndCliTests(Base):
     def test_idle_lines_exit_1(self):
         p = cli(os.path.join("samples", "idle_constant.csv"))
         self.assertEqual(p.returncode, 1)
-        self.assertIn("No UART, I2C or SPI", p.stdout)
+        self.assertIn("No UART, I2C, SPI, clock or PWM", p.stdout)
 
     def test_json_output(self):
         p = cli("--json", os.path.join("samples", "i2c_100k.csv"))
@@ -163,6 +163,43 @@ class MixedAndCliTests(Base):
         self.assertIn("framing error", cli(os.path.join("samples", "uart_115200_framing.csv")).stdout)
         self.assertIn("NACK on address", cli(os.path.join("samples", "i2c_100k.csv")).stdout)
         self.assertIn("GLITCH", cli(os.path.join("samples", "uart_57600_glitch.csv")).stdout)
+
+
+class PinoutTests(Base):
+    """Free-running clocks and PWM beside real buses: each pin must get the right role."""
+
+    def test_mystery_header_every_pin_labelled(self):
+        res = run("mystery_header.csv")
+        roles = {}
+        for bus in res["buses"]:
+            for role, names in bus["lines"].items():
+                for name in ([names] if isinstance(names, str) else names or []):
+                    roles[name] = (bus["protocol"], role)
+        self.assertEqual(roles, {"0": ("PWM", "line"), "1": ("I2C", "sda"), "2": ("SPI", "data"),
+                                 "4": ("UART", "rx_tx"), "5": ("CLOCK", "line"), "6": ("SPI", "cs"),
+                                 "7": ("I2C", "scl"), "8": ("PWM", "line"), "9": ("SPI", "sck"),
+                                 "10": ("SPI", "data")})
+        self.assertEqual([x["line"] for x in res["other_lines"]], ["3"])  # the idle pin
+        by = {b["lines"].get("line"): b for b in res["buses"]}
+        self.assertRate(by["5"]["rate_hz"], 125e3)
+        self.assertAlmostEqual(by["5"]["duty"], 0.5, delta=0.02)
+        self.assertRate(by["0"]["rate_hz"], 25e3)
+        self.assertAlmostEqual(by["0"]["duty"], 0.3, delta=0.02)
+        self.assertRate(by["8"]["rate_hz"], 50)
+        self.assertAlmostEqual(by["8"]["high_s"], 1.5e-3, delta=2e-5)  # a 1.5 ms servo pulse
+        spi = next(b for b in res["buses"] if b["protocol"] == "SPI")
+        self.assertEqual(spi["mode"], 0)
+        self.assertEqual(spi["frames"][0]["data"]["2"], ms.SPI_FRAMES[0][0])  # MOSI bytes survive
+        uart = next(b for b in res["buses"] if b["protocol"] == "UART")
+        self.assertEqual(bytes(f["byte"] for f in uart["frames"]), ms.MIXED_TEXT)
+
+    def test_coarsely_sampled_clock(self):
+        bus = self.only_bus(run("clock_coarse.csv"), "CLOCK")
+        self.assertRate(bus["rate_hz"], 1.3e6)
+
+    def test_bus_clocks_are_not_called_free_clocks(self):
+        for name in ("spi_mode0.csv", "spi_mode3.csv", "generic_spi_mode0_nocs.csv", "i2c_400k.csv"):
+            self.assertNotIn("CLOCK", [b["protocol"] for b in run(name)["buses"]], name)
 
 
 class LoaderTests(unittest.TestCase):

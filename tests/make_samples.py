@@ -101,6 +101,15 @@ def spi(frames, freq, mode, t=2e-6):
     return [cs, sck, mosi, miso], t + 10 * h
 
 
+def steady(freq, duty, end, start=0.0):
+    """A free-running clock or PWM line: high for duty x period, repeating until the capture ends."""
+    w, t, period = Wave(0), start, 1.0 / freq
+    while t + duty * period < end:
+        w.set(t + 1e-9, 1), w.set(t + duty * period, 0)
+        t += period
+    return w
+
+
 def rasterise(waves, rate, end):
     """Snap every change to the sample grid; returns starting levels and {sample index: levels}."""
     changes = {}
@@ -172,6 +181,18 @@ def main():
     u, uend = uart(MIXED_TEXT, 115200, rng)
     scl, sda, iend = i2c(I2C_100K, 100e3)
     write_dsview("mixed_uart_i2c.csv", ["0", "1", "2"], [scl, u, sda], 10e6, max(uend, iend), "UART + I2C together")
+    # An unlabelled header: every kind of line at once, in shuffled order. The clock and both PWM
+    # lines run at exact fractions of the SPI clock, the hardest case (their edges line up with it).
+    u, _ = uart(MIXED_TEXT, 115200, rng)
+    scl, sda, _ = i2c(I2C_100K, 100e3)
+    waves, _ = spi(SPI_FRAMES, 1e6, 0)
+    end = 0.1
+    pins = [steady(25e3, 0.3, end), sda, waves[2], Wave(1), u, steady(125e3, 0.5, end), waves[0], scl,
+            steady(50, 0.075, end, 1e-3), waves[1], waves[3]]
+    write_dsview("mystery_header.csv", [str(i) for i in range(len(pins))], pins, 10e6, end,
+                 "11 unlabelled pins: fan PWM, SDA, MOSI, idle, UART, clock, CS, SCL, servo, SCK, MISO")
+    write_dsview("clock_coarse.csv", ["0"], [steady(1.3e6, 0.5, 2e-3)], 10e6, 2e-3,
+                 "1.3 MHz clock sampled only 7.7x too fast, so its gaps wobble by one sample")
     bad = {"bad_empty.csv": "", "bad_header_only.csv": "Time(s), 0, 1\n",
            "bad_value.csv": "time,ch0\n0,1\n1e-6,0\n2e-6,maybe\n",
            "bad_time.csv": "time,ch0\n0,1\n2e-6,0\n1e-6,1\n",

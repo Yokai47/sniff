@@ -90,17 +90,14 @@ def load_csv(path):
         first = False
     if not lines or last_t == -math.inf:
         raise ValueError("no data rows found (is this a logic-analyser CSV export?)")
-    end = last_t
-    if meta.get("rate") and meta.get("count"):
-        end = max(end, meta["count"] / meta["rate"])  # the line may stay idle after its last row
+    # The lines may stay idle after the last row, so trust DSView's sample count when it is given.
+    end = max(last_t, meta["count"] / meta["rate"]) if meta.get("rate") and meta.get("count") else last_t
     return {"lines": lines, "end": end, "sample_rate": meta.get("rate"), "warnings": warnings}
 
 
 def _is_number(text):
-    try:
-        return math.isfinite(float(text))
-    except ValueError:
-        return False
+    # A plain finite decimal such as 12, -0.5 or 1.2e-06 (no "inf", "nan" or hex forms).
+    return bool(re.fullmatch(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?", text))
 
 
 def estimate_period(times):
@@ -125,16 +122,15 @@ def estimate_period(times):
 
 def find_glitches(line):
     """Remove pulses shorter than a third of the line's own bit period; keep a record."""
-    keep_t, keep_v, i, limit = [], [], 0, line.unit / 3
+    keep, i, limit = [], 0, line.unit / 3
     while i < len(line.t):
         if i + 1 < len(line.t) and line.t[i + 1] - line.t[i] < limit:
             line.glitches.append({"time": line.t[i], "width": line.t[i + 1] - line.t[i]})
             i += 2  # dropping both edges of the pulse leaves the level history consistent
             continue
-        keep_t.append(line.t[i])
-        keep_v.append(line.v[i])
+        keep.append(i)
         i += 1
-    line.t, line.v = keep_t, keep_v
+    line.t, line.v = [line.t[k] for k in keep], [line.v[k] for k in keep]
 
 
 def decode_uart(line, period):
@@ -199,8 +195,7 @@ def spi_alignment(clock, data, half):
 
     SPI data changes on one clock edge and is sampled on the other, so a real data line
     lines up with one edge type. Returns (score, data-change edge is rising)."""
-    near = [0, 0]  # falling, rising
-    inside = 0
+    near, inside = [0, 0], 0  # near = edges landing on [falling, rising] clock edges
     for t in data.t:
         i = bisect_right(clock.t, t)
         if 0 < i < len(clock.t) and t - clock.t[i - 1] < 2 * half and clock.t[i] - t < 2 * half:
@@ -208,9 +203,7 @@ def spi_alignment(clock, data, half):
             j = min((i - 1, i), key=lambda k: abs(clock.t[k] - t))
             if abs(clock.t[j] - t) <= 0.3 * half:
                 near[clock.v[j]] += 1
-    if inside < 4:
-        return 0.0, True
-    return max(near) / inside, near[1] >= near[0]
+    return (max(near) / inside, near[1] >= near[0]) if inside >= 4 else (0.0, True)
 
 
 def decode_spi(clock, data, cs, half, sample_rising):
@@ -268,6 +261,25 @@ def try_spi(clock, active, lines, used):
     return entry, {x.name for x in [clock, cs] + wires if x}
 
 
+def periodic(line, end):
+    """A line that ticks at one steady rate for the whole capture is a clock or a PWM signal, not a bus.
+
+    Bus clocks stop between messages; a free-running one is still ticking when the capture
+    ends (its last rising edge is no more than about one period before the end). Steady means every gap
+    between rising edges is within about a third of the others (coarse sampling makes gaps
+    wobble by one sample). Duty cycle is high time / period."""
+    rises = line.rising()
+    gaps = [b - a for a, b in zip(rises, rises[1:])]
+    if len(gaps) < 3 or max(gaps) > 1.35 * min(gaps) or end - rises[-1] > 1.35 * max(gaps):
+        return None
+    period, falls = sum(gaps) / len(gaps), [t for t, v in zip(line.t, line.v) if not v and t > rises[0]]
+    high = statistics.mean(f - r for r, f in zip(rises, falls))
+    kind = "CLOCK" if 0.45 <= high / period <= 0.55 else "PWM"  # a clock is a square wave: half high, half low
+    return {"protocol": kind, "lines": {"line": line.name}, "rate_hz": 1 / period, "duty": high / period,
+            "high_s": high, "confidence": round(1 - (max(gaps) - min(gaps)) / period, 2),
+            "reason": f"{len(rises)} rising edges, all evenly spaced, for the whole capture"}
+
+
 def try_uart(line):
     """One UART attempt on a single line: decode with its own bit period and score it."""
     frames = decode_uart(line, line.unit) if line.init else []
@@ -279,8 +291,9 @@ def try_uart(line):
             "rate_hz": round(rate), "baud": std if abs(std - rate) <= 0.03 * std else None, "frames": frames}
 
 
-def classify(lines):
-    """Try I2C on every pair, then SPI with each line as clock, then UART on what is left.
+def classify(lines, end):
+    """Try I2C on every pair, set aside free-running clocks and PWM, then SPI with each
+    remaining line as clock, then UART on what is left.
 
     Each attempt decodes and scores how well the wires fit the protocol; attempts above
     a threshold win and claim their lines, the rest are kept as rejected candidates."""
@@ -301,6 +314,9 @@ def classify(lines):
         if accepted:
             entry.update(rate_hz=round(1 / estimate_period(scl.rising())[0]), transfers=transfers)
         keep(entry, {scl.name, sda.name}, accepted)
+    for line, entry in [(x, periodic(x, end)) for x in active if x.name not in used]:
+        if entry:  # claimed before SPI, which would otherwise mistake a free clock for SCK
+            keep(entry, {line.name}, True)
     for clock in sorted(active, key=lambda x: -len(x.t)):  # a clock has the most edges
         entry, claimed = try_spi(clock, active, lines, used) if clock.name not in used else (None, set())
         if entry:
@@ -319,7 +335,7 @@ def analyse(capture):
         if line.unit:
             find_glitches(line)
             line.unit, line.fit = estimate_period(line.t) if len(line.t) > 2 else (line.unit, line.fit)
-    buses, considered, used = classify(lines)
+    buses, considered, used = classify(lines, capture["end"])
     return {"file": capture.get("file"), "duration_s": capture["end"], "sample_rate_hz": capture["sample_rate"],
             "warnings": capture["warnings"], "buses": buses,
             "other_lines": [{"line": x.name, "edges": len(x.t), "idle": "high" if x.init else "low",
@@ -340,6 +356,8 @@ def report(res):
         lines = ", ".join(f"{k}={v if isinstance(v, str) else ','.join(v)}" for k, v in bus["lines"].items() if v)
         out.append(f"\n{bus['protocol']} on {lines}  confidence {bus['confidence']:.0%}")
         out.append(f"  why: {bus['reason']}")
+        if bus["protocol"] in ("CLOCK", "PWM"):
+            out.append(f"  rate: {bus['rate_hz']:.6g} Hz, duty {bus['duty']:.1%}, high {bus['high_s'] * 1e6:.6g} us")
         if bus["protocol"] == "UART":
             snapped = f"{bus['baud']} baud" if bus["baud"] else "non-standard rate"
             out.append(f"  rate: measured {bus['rate_hz']} baud -> {snapped}, 8N1")
@@ -360,8 +378,7 @@ def report(res):
                 out += [f"  ERROR {e}" for e in f["errors"]]
         out += [f"  GLITCH on {g['line']} at {g['time'] * 1e3:.4f} ms, {g['width'] * 1e9:.0f} ns wide"
                 for g in bus["glitches"]]
-    if not res["buses"]:
-        out.append("\nNo UART, I2C or SPI bus recognised.")
+    out += [] if res["buses"] else ["\nNo UART, I2C, SPI, clock or PWM signal recognised."]
     for x in res["other_lines"]:
         unit = f", shortest pulse ~{x['unit_s'] * 1e6:.2f} us" if x["unit_s"] else ""
         out.append(f"  line {x['line']}: idle {x['idle']}, {x['edges']} edges{unit} - not part of a known bus")
@@ -381,8 +398,7 @@ def main(argv=None):
     except (OSError, ValueError) as err:
         print(f"sniff: cannot read {args.csv}: {err}", file=sys.stderr)
         return 2
-    capture["file"] = args.csv
-    res = analyse(capture)
+    res = analyse(dict(capture, file=args.csv))
     print(json.dumps(res, indent=2) if args.json else report(res))
     return 0 if res["buses"] else 1
 
