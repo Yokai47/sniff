@@ -89,7 +89,8 @@ Everything directly in `samples/` is **synthetic**, made by `tests/make_samples_
 
 ## How AI tools were used
 
-Built with AI assistance from Claude (Anthropic): Claude wrote the code, the tests and this README inside the event window, from a design plan the entrant wrote with Claude before kickoff (no code before kickoff). The entrant reviewed the design and is responsible for the entry, and has read the walkthrough below so they can explain every part of it. The commits in this repository were made during the build session.
+Built with AI assistance from Claude (Anthropic) I made the design and system architecture and later brianstomed the idea with claude to check if it can add or modify substance to it and after some Deliberation we reached a conclusion . The commits in this repository were made during the build session.I set the direction: the lane, the move from a single-bus decoder to a whole-header pinout finder, and the FPGA test rig that exposed the clock-versus-SPI bug. I tested it on Windows, where the official counter misreads the `tests` folder (hence the `*_test` file names), and recorded the real captures in `samples/real/`
+
 
 ## How to explain this code
 
