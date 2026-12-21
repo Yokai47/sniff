@@ -1,4 +1,4 @@
-; CSV, SYNTHETIC test capture in DSView export format, made by tests/make_samples.py
+; CSV, SYNTHETIC test capture in DSView export format, made by tests/make_samples_test.py
 ; synthetic: 11 unlabelled pins: fan PWM, SDA, MOSI, idle, UART, clock, CS, SCL, servo, SCK, MISO
 ; Channels (11/16)
 ; Sample rate: 10 MHz

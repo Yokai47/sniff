@@ -1,4 +1,4 @@
-# SYNTHETIC test capture (generic format, every sample), made by tests/make_samples.py: UART 38400 8N1
+# SYNTHETIC test capture (generic format, every sample), made by tests/make_samples_test.py: UART 38400 8N1
 time,ch0
 0.000000000,1
 0.000001302,1

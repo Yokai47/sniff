@@ -7,7 +7,7 @@ Rule (Code Olympics Winter 2026, Sprint lane):
   * a counted line longer than 120 characters counts ceil(length / 120) times;
   * the official sprint_count.py skips itself.
 This file lives in tests/, so it is free. The official counter (sprint_count.py in the project
-root) remains the referee; this one is a cross-check.  Run:  py tests\\count_lines.py
+root) remains the referee; this one is a cross-check.  Run:  py tests\\count_lines_test.py
 """
 import ast
 import io

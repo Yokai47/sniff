@@ -1,4 +1,4 @@
-; CSV, SYNTHETIC test capture in DSView export format, made by tests/make_samples.py
+; CSV, SYNTHETIC test capture in DSView export format, made by tests/make_samples_test.py
 ; synthetic: UART 115200, byte 9 has a low stop bit
 ; Channels (1/16)
 ; Sample rate: 2.5 MHz

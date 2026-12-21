@@ -1,4 +1,4 @@
-# SYNTHETIC test capture (generic format, every sample), made by tests/make_samples.py: SPI mode 0, 1 MHz, clock + MOSI only, no CS
+# SYNTHETIC test capture (generic format, every sample), made by tests/make_samples_test.py: SPI mode 0, 1 MHz, clock + MOSI only, no CS
 time,ch0,ch1
 0.000000000,0,0
 0.000000100,0,0

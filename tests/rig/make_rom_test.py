@@ -2,9 +2,9 @@
 
 The FPGA plays this ROM on 11 header pins, one 11-bit word every 0.25 us (4 MHz), looping
 every 20 ms. Each bit of a word is the level of one pin. The waveforms come from the same
-generator the unit tests use (tests/make_samples.py), so the bytes on the wire are known.
+generator the unit tests use (tests/make_samples_test.py), so the bytes on the wire are known.
 
-Run from the project folder:   py tests\\rig\\make_rom.py
+Run from the project folder:   py tests\\rig\\make_rom_test.py
 Writes tests/rig/mystery.mem (for Vivado) and tests/rig/expected_from_rom.csv (what an
 ideal analyser would record), then runs sniff on that CSV and prints PASS or FAIL.
 This is test equipment, not part of the counted program.
@@ -15,7 +15,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.dirname(os.path.dirname(HERE)), os.path.dirname(HERE)]
-import make_samples as ms  # noqa: E402
+import make_samples_test as ms  # noqa: E402
 import sniff  # noqa: E402
 
 TICK_HZ, TICKS = 4_000_000, 80_000  # 0.25 us per ROM word, 20 ms loop
@@ -60,7 +60,7 @@ def main():
     # Five loops of the ROM as a DSView-style CSV: what the pins should look like.
     path, last = os.path.join(HERE, "expected_from_rom.csv"), None
     with open(path, "w", newline="\n") as fh:
-        fh.write("; CSV, SYNTHETIC: the FPGA rig's ROM played five times, made by tests/rig/make_rom.py\n")
+        fh.write("; CSV, SYNTHETIC: the FPGA rig's ROM played five times, made by tests/rig/make_rom_test.py\n")
         fh.write(f"; Sample rate: 4 MHz\n; Sample count: {5 * TICKS} Samples\nTime(s), " +
                  ", ".join(str(n) for n in range(len(pins))) + "\n")
         for k in range(5 * TICKS):

@@ -1,4 +1,4 @@
-; CSV, SYNTHETIC test capture in DSView export format, made by tests/make_samples.py
+; CSV, SYNTHETIC test capture in DSView export format, made by tests/make_samples_test.py
 ; synthetic: I2C 400 kHz, write, repeated START, read
 ; Channels (2/16)
 ; Sample rate: 20 MHz

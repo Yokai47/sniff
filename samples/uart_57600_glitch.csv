@@ -1,4 +1,4 @@
-; CSV, SYNTHETIC test capture in DSView export format, made by tests/make_samples.py
+; CSV, SYNTHETIC test capture in DSView export format, made by tests/make_samples_test.py
 ; synthetic: UART 57600, one 1/10-bit spike
 ; Channels (1/16)
 ; Sample rate: 2.88 MHz

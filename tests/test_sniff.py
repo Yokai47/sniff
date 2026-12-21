@@ -18,7 +18,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path[:0] = [ROOT, HERE]
-import make_samples as ms  # noqa: E402
+import make_samples_test as ms  # noqa: E402
 import sniff  # noqa: E402
 
 
@@ -268,7 +268,7 @@ class FuzzTests(unittest.TestCase):
 
 class LineCountTests(unittest.TestCase):
     def test_counted_lines_within_sprint_limit(self):
-        import count_lines
+        import count_lines_test as count_lines
         total, _ = count_lines.count(ROOT)
         self.assertLessEqual(total, 300)
 

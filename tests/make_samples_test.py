@@ -4,7 +4,7 @@ Writes SYNTHETIC logic-analyser captures into samples/ in two formats:
   * DSView style: ';' header lines, 'Time(s), A, B' header, one row only when a line changes
   * generic style: 'time,ch0,...' header, one row per sample (like DSView's "original data")
 Every file says "synthetic" in its header. A fixed random seed keeps the files identical
-between runs. Run:  py tests\\make_samples.py   (or python3 tests/make_samples.py)
+between runs. Run:  py tests\\make_samples_test.py   (or python3 tests/make_samples_test.py)
 """
 import os
 import random
@@ -133,7 +133,7 @@ def rate_text(rate):
 def write_dsview(name, names, waves, rate, end, note, comma_decimal=False):
     rows, count = rasterise(waves, rate, end)
     with open(os.path.join(OUT, name), "w", newline="\n") as fh:
-        fh.write("; CSV, SYNTHETIC test capture in DSView export format, made by tests/make_samples.py\n")
+        fh.write("; CSV, SYNTHETIC test capture in DSView export format, made by tests/make_samples_test.py\n")
         fh.write(f"; synthetic: {note}\n; Channels ({len(names)}/16)\n; Sample rate: {rate_text(rate)}\n")
         fh.write(f"; Sample count: {count} Samples\nTime(s), " + ", ".join(names) + "\n")
         for idx, levels in rows.items():
@@ -145,7 +145,7 @@ def write_dsview(name, names, waves, rate, end, note, comma_decimal=False):
 def write_generic(name, waves, rate, end, note):
     rows, count = rasterise(waves, rate, end)
     with open(os.path.join(OUT, name), "w", newline="\n") as fh:
-        fh.write(f"# SYNTHETIC test capture (generic format, every sample), made by tests/make_samples.py: {note}\n")
+        fh.write(f"# SYNTHETIC test capture (generic format, every sample), made by tests/make_samples_test.py: {note}\n")
         fh.write("time," + ",".join(f"ch{i}" for i in range(len(waves))) + "\n")
         levels = rows[0]
         for idx in range(count + 1):

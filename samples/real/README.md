@@ -1,6 +1,6 @@
 # Real captures (to be recorded by the entrant)
 
-The files in `samples/` are **synthetic** (made by `tests/make_samples.py`). This folder is for **real recordings** from a DreamSourceLab DSLogic analyser, so judges can see the tool work on real wires. Aim for 6 to 10 files.
+The files in `samples/` are **synthetic** (made by `tests/make_samples_test.py`). This folder is for **real recordings** from a DreamSourceLab DSLogic analyser, so judges can see the tool work on real wires. Aim for 6 to 10 files.
 
 ## What you need
 - DSLogic (U3Pro32 or any DSLogic) with DSView installed on the PC.

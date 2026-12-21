@@ -3,7 +3,7 @@
 // Plays a ROM of recorded-style waveforms on 11 header pins so a logic analyser can record
 // them and sniff can be checked against a known answer. One 11-bit word (bit n = pin n) is
 // put on the pins every 0.25 us; the 80,000-word ROM loops every 20 ms.
-// The ROM contents (mystery.mem) are made by make_rom.py.
+// The ROM contents (mystery.mem) are made by make_rom_test.py.
 //
 // CLK_HZ must match the board clock. The tick is CLK_HZ / 4 MHz clock cycles long.
 module mystery_chip #(
