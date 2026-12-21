@@ -14,6 +14,8 @@ Why: beginners (the author included) waste time guessing settings in a protocol 
 
 What is and is not new: every analyser program decodes these buses once you pick the decoder and its settings by hand, and some can guess a UART baud rate. Pinout finders such as JTAGulator exist, but they are hardware that drives the pins. `sniff` is passive: it works from a recording any logic analyser can make, and labels all pins in one pass.
 
+**Demo video (43 s):** [docs/sniff-demo.mp4](docs/sniff-demo.mp4). The bench, then the tool run on Windows: a real Raspberry Pi 5 capture with UART, I2C and SPI at once, the 11-pin mystery header, a broken file, and the tests.
+
 ## Run it (Windows Command Prompt)
 
 Needs Python 3 from python.org (the `py` launcher); nothing to install. Tested with Python 3.8, 3.11, 3.12 and 3.13 on Linux (not yet on Windows). Run the commands from the project folder (the one holding `sniff.py`).
