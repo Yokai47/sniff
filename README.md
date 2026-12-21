@@ -54,7 +54,7 @@ UART on rx_tx=0  confidence 86%
 
 ## Samples
 
-`samples/real/real_pi_i2c_spi.csv` is a **real** recording (see Limits). Everything else directly in `samples/` is **synthetic**, made by `tests/make_samples_test.py` with a fixed random seed, and every file says so in its first lines. They cover UART at 9600, 38400, 57600, 115200 and 1,000,000 baud with 3% edge jitter, one framing error, one glitch, the old DSView comma-decimal bug, I2C at 100 kHz (with a NACKed probe) and 400 kHz (repeated START and a read), SPI mode 0 (with and without CS) and mode 3, a file holding UART and I2C together, an 11-pin "mystery header" with every kind of line at once in shuffled order, a coarsely sampled clock, and broken files. `samples/real/` is for real DSLogic recordings; its README explains how to make them.
+The two files in `samples/real/` are **real** recordings (see Limits). Everything else directly in `samples/` is **synthetic**, made by `tests/make_samples_test.py` with a fixed random seed, and every file says so in its first lines. They cover UART at 9600, 38400, 57600, 115200 and 1,000,000 baud with 3% edge jitter, one framing error, one glitch, the old DSView comma-decimal bug, I2C at 100 kHz (with a NACKed probe) and 400 kHz (repeated START and a read), SPI mode 0 (with and without CS) and mode 3, a file holding UART and I2C together, an 11-pin "mystery header" with every kind of line at once in shuffled order, a coarsely sampled clock, and broken files. `samples/real/` is for real DSLogic recordings; its README explains how to make them.
 
 ## How detection works, in plain words
 
@@ -86,7 +86,7 @@ UART on rx_tx=0  confidence 86%
 - A line that is high over 95% of the time with short regular dips is not called PWM: on the real capture that was the SPI chip select of a repeating message, and the first version mislabelled it. A real PWM signal above 95% or below 5% duty is therefore missed.
 - A clock that stops before the capture ends is not seen as free-running. An SPI burst that fills the whole capture with no pause would be seen as a free clock. PWM needs at least 4 pulses in the capture.
 - Digital captures only. Reading a scope's voltage export (and reporting each pin's logic voltage) is the next step, not done.
-- Tested on one real capture so far (`samples/real/real_pi_i2c_spi.csv`, a Raspberry Pi 5 on a DSLogic U3Pro32: I2C with real NACKs and SPI mode 0, both decoded correctly with the wires clipped on in no planned order). The UART lead was not on the TX pin in that recording, so UART is still tested on synthetic captures only.
+- Real hardware so far: two recordings of a Raspberry Pi 5 on a DSLogic U3Pro32 at 10 MHz, wires clipped on in no planned order. `samples/real/real_pi_uart_i2c_spi.csv` holds all three buses at once and every one is decoded correctly: UART 115200 8N1 (`Hello sniff`, 169 of 169 frames good), I2C at 99.9 kHz with 13 real NACKs, SPI mode 0 at 1 MHz (`9F 00 A5 5A`). `real_pi_i2c_spi.csv` is the first recording, made with the UART lead on the wrong pin. Other boards, voltages and speeds are untested.
 
 ## How AI tools were used
 

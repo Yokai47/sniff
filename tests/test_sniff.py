@@ -219,6 +219,20 @@ class RealCaptureTests(unittest.TestCase):
         self.assertEqual(by["SPI"]["mode"], 0)
         self.assertEqual({bytes(f["data"]["7"]) for f in by["SPI"]["frames"]}, {bytes([0x9F, 0x00, 0xA5, 0x5A])})
 
+    def test_real_pi_capture_with_uart(self):
+        """Second recording, the UART lead now on TX (pin 8): all three buses at once."""
+        res = sniff.analyse(dict(sniff.load_csv(os.path.join(ROOT, "samples", "real", "real_pi_uart_i2c_spi.csv")),
+                                 file="real"))
+        by = {b["protocol"]: b for b in res["buses"]}
+        self.assertEqual(sorted(by), ["I2C", "SPI", "UART"])
+        self.assertEqual(by["UART"]["lines"], {"rx_tx": "1"})
+        self.assertEqual(by["UART"]["baud"], 115200)
+        text = bytes(f["byte"] for f in by["UART"]["frames"])
+        self.assertEqual(text, b"Hello sniff\r\n" * 13)
+        self.assertTrue(all(f["ok"] for f in by["UART"]["frames"]))
+        self.assertEqual(by["SPI"]["lines"], {"sck": "6", "data": ["7"], "cs": "5"})
+        self.assertEqual(by["I2C"]["lines"], {"scl": "0", "sda": "3"})
+
 
 class LoaderTests(unittest.TestCase):
     def load(self, text, encoding="utf-8"):
